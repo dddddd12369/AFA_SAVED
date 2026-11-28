@@ -170,21 +170,20 @@ def _recognize_song(video_path: str, api_token: str) -> dict | None:
         response.raise_for_status()
         result = response.json()
         if result.get("status") != "success":
-        error_info = result.get("error") or {}
+            error_info = result.get("error") or {}
 
         if isinstance(error_info, dict):
-            error_message = error_info.get(
-                "error_message",
-                "Noma'lum AudD xatosi"
-            )
-        else:
-            error_message = str(error_info)
+                error_message = error_info.get(
+                    "error_message",
+                    "Noma'lum AudD xatosi"
+                )
+            else:
+                error_message = str(error_info)
 
-        logger.error("AudD API javobi: %s", error_message)
-        raise RuntimeError(error_message)
+            logger.error("AudD API javobi: %s", error_message)
+            raise RuntimeError(error_message)
 
-    return result.get("result")
-
+        return result.get("result")
 
 async def recognize_song(video_path: str, api_token: str):
     return await asyncio.to_thread(
