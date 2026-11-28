@@ -9,7 +9,8 @@ from urllib.parse import urlparse
 
 import yt_dlp
 import imageio_ffmpeg
-
+import httpx
+import subprocess
 logger = logging.getLogger(__name__)
 
 ALLOWED_DOMAINS = {
@@ -133,3 +134,49 @@ async def download_video(url: str) -> str:
 
 async def download_audio(url: str) -> str:
     return await asyncio.to_thread(_download_audio, url)
+def _recognize_song(video_path: str, api_token: str) -> dict | None:
+    ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        clip_path = Path(temp_dir) / "recognition.mp3"
+
+        subprocess.run(
+            [
+                ffmpeg_path,
+                "-y",
+                "-ss", "0",
+                "-t", "12",
+                "-i", video_path,
+                "-vn",
+                "-ac", "1",
+                "-ar", "44100",
+                "-b:a", "128k",
+                str(clip_path),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+
+        with clip_path.open("rb") as audio_file:
+            response = httpx.post(
+                "https://api.audd.io/",
+                data={"api_token": api_token},
+                files={"file": ("audio.mp3", audio_file, "audio/mpeg")},
+                timeout=45,
+            )
+
+        response.raise_for_status()
+        result = response.json()
+
+        if result.get("status") != "success":
+            raise RuntimeError("AudD musiqa aniqlay olmadi.")
+
+        return result.get("result")
+
+
+async def recognize_song(video_path: str, api_token: str):
+    return await asyncio.to_thread(
+        _recognize_song, video_path, api_token
+    )
