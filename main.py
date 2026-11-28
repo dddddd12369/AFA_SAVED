@@ -6,7 +6,7 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-
+from urllib.parse import quote_plus
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import (
@@ -20,14 +20,14 @@ from aiogram.types import (
 from aiogram.exceptions import TelegramBadRequest
 from fastapi import FastAPI, HTTPException, Request
 
-from downloader import download_video, download_audio, validate_url
+from downloader import download_video, download_audio, recognize_song, validate_url
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL") or os.getenv("RENDER_EXTERNAL_URL")
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+AUDD_API_TOKEN = os.getenv("AUDD_API_TOKEN")
 
 dp = Dispatcher()
 
@@ -86,15 +86,56 @@ async def link_handler(message: Message):
         )
 
         await status.delete()
-
-    except Exception:
+        if AUDD_API_TOKEN:
+                recognition_status = await message.answer(
+                    "🎧 Videodagi musiqa aniqlanmoqda..."
+                )
+    
+                try:
+                    song = await recognize_song(
+                        file_path,
+                        AUDD_API_TOKEN
+                    )
+    
+                    if song:
+                        title = song.get("title", "Noma'lum")
+                        artist = song.get("artist", "Noma'lum")
+    
+                        youtube_query = quote_plus(
+                            f"{artist} {title}"
+                        )
+    
+                        youtube_url = (
+                            "https://www.youtube.com/results?search_query="
+                            + youtube_query
+                        )
+    
+                        await message.answer(
+                            f"🎵 Qo'shiq: {title}\n"
+                            f"👤 Ijrochi: {artist}\n\n"
+                            f"▶️ YouTube: {youtube_url}"
+                        )
+                    else:
+                        await message.answer(
+                            "Musiqani aniqlay olmadim. "
+                            "Boshqa video yuborib ko'ring."
+                        )
+    
+                except Exception:
+                    logger.exception("AudD musiqa aniqlash xatosi")
+                    await message.answer(
+                        "Musiqani aniqlashda xatolik yuz berdi."
+                    )
+    
+                finally:
+                    await recognition_status.delete()
+        except Exception:
         logger.exception("Video yuklashda xatolik")
         await status.edit_text(
             "❌ Videoni yuklab bo'lmadi. "
             "Boshqa ochiq video havolasini sinab ko'ring."
         )
-
-    finally:
+        finally:
         if file_path:
             Path(file_path).unlink(missing_ok=True)
 
