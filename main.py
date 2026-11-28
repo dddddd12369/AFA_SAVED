@@ -1,17 +1,26 @@
 
 
+
 import logging
 import os
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from aiogram import Bot, Dispatcher
+from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
-from aiogram.types import Message, Update, FSInputFile
+from aiogram.types import (
+    Message,
+    Update,
+    FSInputFile,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    CallbackQuery,
+)
 from aiogram.exceptions import TelegramBadRequest
 from fastapi import FastAPI, HTTPException, Request
 
-from downloader import download_video, validate_url
+from downloader import download_video, download_audio, validate_url
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -22,26 +31,28 @@ WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 
 dp = Dispatcher()
 
+# Audio tugmalari uchun vaqtinchalik havolalar
+audio_links = {}
+
 
 @dp.message(CommandStart())
 async def start_handler(message: Message):
     await message.answer(
         "Assalomu alaykum! 👋\n\n"
         "ALFA_SAVED botiga xush kelibsiz!\n\n"
-        "Instagram, TikTok, YouTube va boshqa "
-        "qo'llab-quvvatlanadigan platformalardan "
-        "video yuklash uchun havolani yuboring."
+        "Video yuklash uchun Instagram, TikTok, "
+        "YouTube yoki boshqa qo'llab-quvvatlanadigan "
+        "platformadan havola yuboring."
     )
 
 
-@dp.message()
+@dp.message(F.text)
 async def link_handler(message: Message):
-    url = (message.text or "").strip()
+    url = message.text.strip()
 
     if not validate_url(url):
         await message.answer(
-            "Iltimos, qo'llab-quvvatlanadigan platformadan "
-            "to'g'ri HTTPS video havolasini yuboring."
+            "Iltimos, to'g'ri HTTPS video havolasini yuboring."
         )
         return
 
@@ -54,36 +65,81 @@ async def link_handler(message: Message):
     try:
         file_path = await download_video(url)
 
-        video = FSInputFile(file_path)
+        link_id = uuid.uuid4().hex[:16]
+        audio_links[link_id] = url
 
-        try:
-            await message.answer_video(
-                video,
-                caption="✅ ALFA_SAVED orqali yuklandi"
-            )
-        except TelegramBadRequest:
-            await message.answer_document(
-                FSInputFile(file_path),
-                caption="✅ Video fayli"
-            )
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🎵 Audioni MP3 yuklash",
+                        callback_data=f"audio:{link_id}",
+                    )
+                ]
+            ]
+        )
+
+        await message.answer_video(
+            FSInputFile(file_path),
+            caption="✅ ALFA_SAVED orqali yuklandi",
+            reply_markup=keyboard,
+        )
 
         await status.delete()
 
     except Exception:
         logger.exception("Video yuklashda xatolik")
         await status.edit_text(
-            "❌ Videoni yuklab bo'lmadi.\n\n"
-            "Havola noto'g'ri, platforma vaqtincha "
-            "qo'llab-quvvatlanmayotgan yoki video "
-            "yopiq bo'lishi mumkin."
+            "❌ Videoni yuklab bo'lmadi. "
+            "Boshqa ochiq video havolasini sinab ko'ring."
         )
 
     finally:
         if file_path:
-            try:
-                Path(file_path).unlink(missing_ok=True)
-            except OSError:
-                logger.exception("Vaqtinchalik faylni o'chirishda xatolik")
+            Path(file_path).unlink(missing_ok=True)
+
+
+@dp.callback_query(F.data.startswith("audio:"))
+async def audio_handler(callback: CallbackQuery):
+    link_id = callback.data.split(":", 1)[1]
+    url = audio_links.get(link_id)
+
+    if not url:
+        await callback.answer(
+            "Havola muddati tugagan. Videoni qayta yuboring.",
+            show_alert=True,
+        )
+        return
+
+    await callback.answer("Audio tayyorlanmoqda...")
+
+    status = await callback.message.answer(
+        "🎵 Audio MP3 tayyorlanmoqda. Kuting..."
+    )
+
+    audio_path = None
+
+    try:
+        audio_path = await download_audio(url)
+
+        await callback.message.answer_audio(
+            FSInputFile(audio_path),
+            title="ALFA_SAVED audio",
+            caption="🎵 Audio MP3 tayyor!",
+        )
+
+        await status.delete()
+
+    except Exception:
+        logger.exception("Audio yuklashda xatolik")
+        await status.edit_text(
+            "❌ Audioni ajratib bo'lmadi. "
+            "Boshqa videoni sinab ko'ring."
+        )
+
+    finally:
+        if audio_path:
+            Path(audio_path).unlink(missing_ok=True)
 
 
 @asynccontextmanager
@@ -105,7 +161,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    await bot.delete_webhook()
+    # Render qayta ishga tushganda webhookni o'chirmaymiz.
     await bot.session.close()
 
 
@@ -129,7 +185,7 @@ async def webhook(request: Request):
 
     update = Update.model_validate(
         data,
-        context={"bot": bot}
+        context={"bot": bot},
     )
 
     await dp.feed_update(bot, update)
