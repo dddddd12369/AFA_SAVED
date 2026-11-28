@@ -167,7 +167,7 @@ def _recognize_song(video_path: str, api_token: str) -> dict | None:
                 timeout=45,
             )
 
-               response.raise_for_status()
+             response.raise_for_status()
         result = response.json()
 
         if result.get("status") != "success":
