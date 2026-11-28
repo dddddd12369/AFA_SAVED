@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL") or os.getenv("RENDER_EXTERNAL_URL")
 AUDD_API_TOKEN = os.getenv("AUDD_API_TOKEN")
-
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 dp = Dispatcher()
 
 # Audio tugmalari uchun vaqtinchalik havolalar
@@ -44,7 +44,6 @@ async def start_handler(message: Message):
         "YouTube yoki boshqa qo'llab-quvvatlanadigan "
         "platformadan havola yuboring."
     )
-
 
 @dp.message(F.text)
 async def link_handler(message: Message):
@@ -86,58 +85,58 @@ async def link_handler(message: Message):
         )
 
         await status.delete()
-        if AUDD_API_TOKEN:
-                recognition_status = await message.answer(
-                    "🎧 Videodagi musiqa aniqlanmoqda..."
-                )
-    
-                try:
-                    song = await recognize_song(
-                        file_path,
-                        AUDD_API_TOKEN
-                    )
-    
-                    if song:
-                        title = song.get("title", "Noma'lum")
-                        artist = song.get("artist", "Noma'lum")
-    
-                        youtube_query = quote_plus(
-                            f"{artist} {title}"
-                        )
-    
-                        youtube_url = (
-                            "https://www.youtube.com/results?search_query="
-                            + youtube_query
-                        )
-    
-                        await message.answer(
-                            f"🎵 Qo'shiq: {title}\n"
-                            f"👤 Ijrochi: {artist}\n\n"
-                            f"▶️ YouTube: {youtube_url}"
-                        )
-                    else:
-                        await message.answer(
-                            "Musiqani aniqlay olmadim. "
-                            "Boshqa video yuborib ko'ring."
-                        )
-    
-                except Exception:
-                    logger.exception("AudD musiqa aniqlash xatosi")
-                    await message.answer(
-                        "Musiqani aniqlashda xatolik yuz berdi."
-                    )
-    
-                finally:
-                    await recognition_status.delete()
-        except Exception:
+
+    except Exception:
         logger.exception("Video yuklashda xatolik")
         await status.edit_text(
             "❌ Videoni yuklab bo'lmadi. "
             "Boshqa ochiq video havolasini sinab ko'ring."
         )
+        return
+
+    if AUDD_API_TOKEN and file_path:
+        recognition_status = await message.answer(
+            "🎧 Videodagi musiqa aniqlanmoqda..."
+        )
+
+        try:
+            song = await recognize_song(
+                file_path,
+                AUDD_API_TOKEN
+            )
+
+            if song:
+                title = song.get("title", "Noma'lum")
+                artist = song.get("artist", "Noma'lum")
+
+                youtube_query = quote_plus(f"{artist} {title}")
+                youtube_url = (
+                    "https://www.youtube.com/results?search_query="
+                    + youtube_query
+                )
+
+                await message.answer(
+                    f"🎵 Qo'shiq: {title}\n"
+                    f"👤 Ijrochi: {artist}\n\n"
+                    f"▶️ YouTube: {youtube_url}"
+                )
+            else:
+                await message.answer(
+                    "Musiqani aniqlay olmadim. "
+                    "Boshqa video yuborib ko'ring."
+                )
+
+        except Exception:
+            logger.exception("AudD musiqa aniqlash xatosi")
+            await message.answer(
+                "Musiqani aniqlashda xatolik yuz berdi."
+            )
+
         finally:
-        if file_path:
-            Path(file_path).unlink(missing_ok=True)
+            await recognition_status.delete()
+
+    if file_path:
+        Path(file_path).unlink(missing_ok=True)
 
 
 @dp.callback_query(F.data.startswith("audio:"))
