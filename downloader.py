@@ -167,12 +167,13 @@ def _recognize_song(video_path: str, api_token: str) -> dict | None:
                 timeout=45,
             )
 
-        response.raise_for_status()
+               response.raise_for_status()
         result = response.json()
+
         if result.get("status") != "success":
             error_info = result.get("error") or {}
 
-        if isinstance(error_info, dict):
+            if isinstance(error_info, dict):
                 error_message = error_info.get(
                     "error_message",
                     "Noma'lum AudD xatosi"
